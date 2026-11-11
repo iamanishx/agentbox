@@ -17,6 +17,8 @@
 | Start-up | Restore from a template snapshot, plus warm pools | Skips boot and agent initialisation. |
 | Idle sandboxes | Checkpoint to disk, restore on next request | Agents mostly wait. RAM is the main cost. |
 | Multi-cloud | One independent cell per cloud, thin global router | A single Kubernetes cluster stretched across clouds is fragile (etcd latency, partitions, egress fees). |
+| Agent loop | Inside the sandbox, with zero secrets | Users bring stdio MCP servers and repos, which need the loop next to them. Off-the-shelf agent harnesses run unchanged. Browser Use runs millions of agents this way. |
+| Secrets and history | Held by a gateway outside the sandbox | Code in the sandbox can read anything the agent holds, so the agent must hold nothing worth stealing. History outside means a dead sandbox does not lose the session. |
 | Backend | `sandbox.Backend` interface | Lets a node use Firecracker or a managed service later without changing the control plane. |
 
 ## Shape
@@ -32,6 +34,37 @@
 
 Later, each cloud is a cell with this shape, and a global router maps each
 sandbox to its cell. Snapshots stay in the cell that made them.
+
+## The agent inside the sandbox
+
+A sandbox receives exactly three values: `SESSION_TOKEN`, `GATEWAY_URL` and
+`SESSION_ID`. The token only works from that sandbox's network and only for
+that session.
+
+Everything leaving the sandbox goes through the gateway:
+
+| Traffic | What the gateway does |
+|---|---|
+| LLM calls | Sandbox sends only new messages. Gateway rebuilds the full history from its database, adds the real API key, enforces cost caps, records usage. |
+| Git and GitHub | Injects a short-lived, single-repo token. Pushes only to `agent/*` branches. |
+| Remote MCP servers | Injects the user's stored auth for that server. |
+| Package registries and other hosts | Allow-list. Cloud metadata and private IP ranges are always blocked. |
+| Workspace files | Hands out presigned object-storage URLs scoped to the session. |
+
+Stdio MCP servers run inside the sandbox as child processes of the agent,
+because they are untrusted code too.
+
+The agent code talks to a small gateway interface (`invoke_llm`,
+`persist_messages`). A direct implementation calls the LLM itself, for local
+development and evals under the Docker backend.
+
+Consequences:
+
+- A sandbox is hibernated between turns, not during one.
+- Hiding a token does not remove the capability: an injected agent can still
+  push to the allowed repo through the gateway. Scope tokens tightly and log
+  every proxied request.
+- After a restore, open connections are gone; the agent retries its call.
 
 ## Two kinds of snapshot
 

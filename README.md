@@ -16,8 +16,10 @@ Sandboxes are isolated with [gVisor](https://gvisor.dev) (`runsc`), because it
 needs no KVM and so runs on any VM in any cloud. A `node-agent` on each worker
 creates sandboxes by calling `runsc` directly; sandboxes are not Kubernetes
 pods. New sandboxes start by restoring a memory snapshot instead of booting,
-and idle sandboxes are checkpointed to disk to free RAM. Kubernetes (k3s) only
-runs the control plane. Details: [docs/architecture.md](docs/architecture.md).
+and idle sandboxes are checkpointed to disk to free RAM. The whole agent
+(loop, tools, the user's MCP servers) runs inside the sandbox with no secrets;
+a gateway outside holds every credential and the conversation history.
+Kubernetes (k3s) only runs the control plane. Details: [docs/architecture.md](docs/architecture.md).
 Why not Firecracker, Lambda MicroVMs or Nitro Sandboxes:
 [docs/landscape.md](docs/landscape.md).
 
@@ -27,13 +29,14 @@ Why not Firecracker, Lambda MicroVMs or Nitro Sandboxes:
 |---|---|---|
 | 0 | Spike: measure cold start, checkpoint, restore, density | Scripts written, **not yet run on a real VM** |
 | 1 | `node-agent`: create, exec, checkpoint, restore, destroy | HTTP API and tests pass with the fake backend; the runsc backend is **untested against real runsc** |
-| 2 | Control plane: API, scheduler, Postgres state | Not started |
-| 3 | Template snapshots and warm pools | Not started |
-| 4 | Hibernate idle sandboxes, resume on demand | Not started |
-| 5 | Networking and egress proxy | Not started (sandboxes have no network today) |
-| 6 | Observability | Not started |
-| 7 | SDK and agent integration | Not started |
-| 8 | Load test to 10k across clouds | Not started |
+| 2 | Gateway: LLM proxy, session store, egress proxy that injects credentials | Not started |
+| 3 | Agent runtime image: agent loop inside the sandbox, talks only to the gateway; same image runs under Docker for dev | Not started |
+| 4 | Control plane: API, scheduler, Postgres state | Not started |
+| 5 | Template snapshots and warm pools | Not started |
+| 6 | Hibernate idle sandboxes, resume on demand; workspace sync to object storage | Not started |
+| 7 | Observability | Not started |
+| 8 | SDK | Not started |
+| 9 | Load test to 10k across clouds | Not started |
 
 ## Run the spike (step 0)
 
