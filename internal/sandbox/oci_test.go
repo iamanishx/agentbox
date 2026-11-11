@@ -57,3 +57,11 @@ func TestOCIConfigRejectsBadInput(t *testing.T) {
 		}
 	}
 }
+
+func TestApplyDefaults(t *testing.T) {
+	spec := Spec{MemoryMB: 512}
+	spec.ApplyDefaults()
+	if spec.MemoryMB != 512 || spec.CPUMillis != 2000 || spec.PidsLimit != 1024 {
+		t.Errorf("defaults = %+v, want the set value kept and the rest filled", spec)
+	}
+}

@@ -38,6 +38,20 @@ type Spec struct {
 	PidsLimit int64 `json:"pids_limit,omitempty"`
 }
 
+// ApplyDefaults fills in limits the caller left unset. The defaults assume an
+// agent loop plus a headless browser in each sandbox.
+func (s *Spec) ApplyDefaults() {
+	if s.MemoryMB == 0 {
+		s.MemoryMB = 2048
+	}
+	if s.CPUMillis == 0 {
+		s.CPUMillis = 2000
+	}
+	if s.PidsLimit == 0 {
+		s.PidsLimit = 1024
+	}
+}
+
 type Sandbox struct {
 	ID        string    `json:"id"`
 	State     State     `json:"state"`

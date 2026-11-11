@@ -29,7 +29,7 @@ Why not Firecracker, Lambda MicroVMs or Nitro Sandboxes:
 |---|---|---|
 | 0 | Spike: measure cold start, checkpoint, restore, density | Scripts written, **not yet run on a real VM** |
 | 1 | `node-agent`: create, exec, checkpoint, restore, destroy | HTTP API and tests pass with the fake backend; the runsc backend is **untested against real runsc** |
-| 2 | Gateway: LLM proxy, session store, egress proxy that injects credentials | Not started |
+| 2 | Gateway: LLM proxy, session log, git proxy, egress allow-list | Built and tested locally, including real `git push` through it. Sessions are in memory. Sandboxes cannot reach it yet (no sandbox networking) |
 | 3 | Agent runtime image: agent loop inside the sandbox, talks only to the gateway; same image runs under Docker for dev | Not started |
 | 4 | Control plane: API, scheduler, Postgres state | Not started |
 | 5 | Template snapshots and warm pools | Not started |
@@ -71,6 +71,30 @@ With real gVisor (as root on a worker): `./bin/node-agent --backend=runsc`.
 The agent refuses to listen on a non-loopback address unless `AGENTBOX_TOKEN`
 is set, because its API runs arbitrary commands.
 
+## Run the gateway
+
+```bash
+GATEWAY_ADMIN_TOKEN=change-me \
+LLM_UPSTREAM_URL=https://api.anthropic.com LLM_AUTH_HEADER=x-api-key LLM_AUTH_VALUE=$REAL_KEY \
+./bin/gateway
+
+# Control plane opens a session; the returned token is all a sandbox gets.
+curl -XPOST localhost:8080/admin/sessions -H 'Authorization: Bearer change-me' \
+  -d '{"id":"s1","git_repo":"acme/app","git_token":"<github token>","allowed_hosts":["pypi.org",".npmjs.org"]}'
+```
+
+Inside the sandbox, with `TOKEN` set to the session token:
+
+| Need | How |
+|---|---|
+| LLM | Point the SDK's base URL at `http://gateway:8080/llm` and use `TOKEN` as the API key |
+| Git | `git clone http://session:$TOKEN@gateway:8080/git/acme/app.git`; pushes work only to `agent/*` branches |
+| Other hosts | `HTTPS_PROXY=http://session:$TOKEN@gateway:8081` |
+| Save history | `POST /v1/events` with any JSON; `GET /v1/events` to read it back |
+
+Any provider works: for an OpenAI-style API set `LLM_AUTH_HEADER=Authorization`
+and `LLM_AUTH_VALUE="Bearer <key>"`.
+
 ## Layout
 
 ```
@@ -78,5 +102,7 @@ spike/              step 0 benchmarks and their results
 cmd/node-agent/     per-node daemon
 internal/sandbox/   Backend interface, runsc backend, fake backend, OCI config
 internal/api/       node-agent HTTP API
+cmd/gateway/        credential-holding proxy: the only way out of a sandbox
+internal/gateway/   sessions, LLM proxy, git proxy, egress proxy
 docs/               architecture, landscape research, Hetzner k3s setup
 ```

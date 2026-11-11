@@ -53,6 +53,7 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "id must match [a-z0-9][a-z0-9-]{0,62}")
 		return
 	}
+	spec.ApplyDefaults()
 	sb, err := s.Backend.Create(r.Context(), spec)
 	respond(w, http.StatusCreated, sb, err)
 }

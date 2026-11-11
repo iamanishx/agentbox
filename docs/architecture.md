@@ -43,20 +43,27 @@ that session.
 
 Everything leaving the sandbox goes through the gateway:
 
-| Traffic | What the gateway does |
-|---|---|
-| LLM calls | Sandbox sends only new messages. Gateway rebuilds the full history from its database, adds the real API key, enforces cost caps, records usage. |
-| Git and GitHub | Injects a short-lived, single-repo token. Pushes only to `agent/*` branches. |
-| Remote MCP servers | Injects the user's stored auth for that server. |
-| Package registries and other hosts | Allow-list. Cloud metadata and private IP ranges are always blocked. |
-| Workspace files | Hands out presigned object-storage URLs scoped to the session. |
+| Traffic | What the gateway does | State |
+|---|---|---|
+| LLM calls (`/llm/...`) | Forwards to the provider unchanged, replacing the session token with the real API key. Works with any SDK by pointing its base URL at the gateway. Counts requests per session and enforces a cap. | Built |
+| Session log (`/v1/events`) | Append-only log of whatever the agent posts (messages, tool calls). A replacement sandbox reads it back to continue. | Built, in memory |
+| Git (`/git/<owner>/<repo>.git`) | Only the session's one repo. Adds the real token. Refuses any push that touches a ref outside `refs/heads/agent/`. | Built |
+| Other egress (forward proxy) | Per-session host allow-list. Refuses loopback, private, link-local (cloud metadata) and CGNAT addresses after DNS resolution. Ports 80 and 443 only. | Built |
+| Remote MCP servers | Inject the user's stored auth for that server. | Planned; today they can only be allow-listed |
+| Workspace files | Presigned object-storage URLs scoped to the session. | Planned |
+| Token-based cost caps | Read usage from provider responses. | Planned; today the cap is a request count |
 
 Stdio MCP servers run inside the sandbox as child processes of the agent,
 because they are untrusted code too.
 
-The agent code talks to a small gateway interface (`invoke_llm`,
-`persist_messages`). A direct implementation calls the LLM itself, for local
-development and evals under the Docker backend.
+The gateway does not rebuild conversation history for the agent. Agent
+harnesses already send the full history on each LLM call; the session log is
+what makes the sandbox replaceable.
+
+Not built yet: the network path from a gVisor sandbox to the gateway. Sandboxes
+still start with `--network=none`. That needs a per-sandbox network namespace
+whose only route is to the gateway, and has to be built and tested on a real
+node.
 
 Consequences:
 

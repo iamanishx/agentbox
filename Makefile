@@ -2,6 +2,7 @@
 
 build:
 	go build -o bin/node-agent ./cmd/node-agent
+	go build -o bin/gateway ./cmd/gateway
 
 test:
 	go vet ./... && go test ./...
