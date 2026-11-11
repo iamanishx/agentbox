@@ -1,0 +1,4 @@
+/bin/
+*.img
+*.log
+.env

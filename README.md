@@ -1,0 +1,79 @@
+# agentbox
+
+A recipe, with proof, for running AI agent sandboxes at scale across cloud
+providers: up to 10,000 concurrent sandboxes at peak, 100–200 off-peak, on
+Hetzner, AWS and Azure, for as little money as possible.
+
+The repo has two jobs:
+
+1. **Recipe:** working code and setup steps you can copy.
+2. **Proof of work:** measured numbers for every claim (start time, snapshot
+   size, sandboxes per node, cost), committed under `spike/results/`.
+
+## The design in one paragraph
+
+Sandboxes are isolated with [gVisor](https://gvisor.dev) (`runsc`), because it
+needs no KVM and so runs on any VM in any cloud. A `node-agent` on each worker
+creates sandboxes by calling `runsc` directly; sandboxes are not Kubernetes
+pods. New sandboxes start by restoring a memory snapshot instead of booting,
+and idle sandboxes are checkpointed to disk to free RAM. Kubernetes (k3s) only
+runs the control plane. Details: [docs/architecture.md](docs/architecture.md).
+Why not Firecracker, Lambda MicroVMs or Nitro Sandboxes:
+[docs/landscape.md](docs/landscape.md).
+
+## Status
+
+| Step | What | State |
+|---|---|---|
+| 0 | Spike: measure cold start, checkpoint, restore, density | Scripts written, **not yet run on a real VM** |
+| 1 | `node-agent`: create, exec, checkpoint, restore, destroy | HTTP API and tests pass with the fake backend; the runsc backend is **untested against real runsc** |
+| 2 | Control plane: API, scheduler, Postgres state | Not started |
+| 3 | Template snapshots and warm pools | Not started |
+| 4 | Hibernate idle sandboxes, resume on demand | Not started |
+| 5 | Networking and egress proxy | Not started (sandboxes have no network today) |
+| 6 | Observability | Not started |
+| 7 | SDK and agent integration | Not started |
+| 8 | Load test to 10k across clouds | Not started |
+
+## Run the spike (step 0)
+
+On a fresh Ubuntu VM, as root:
+
+```bash
+git clone https://github.com/iamanishx/agentbox && cd agentbox
+./spike/00-install.sh            # gVisor, Docker, jq
+./spike/01-snapshot-bench.sh     # cold start vs checkpoint vs restore
+./spike/02-density.sh 50         # host memory per sandbox, restoring 50
+```
+
+Each run appends a JSON line to `spike/results/`. Commit those files: they are
+the proof. `MEM_MB=500 ./spike/01-snapshot-bench.sh` changes how much memory
+the test workload holds.
+
+## Run the node-agent
+
+```bash
+make test
+make run-fake                    # in-memory backend, works on a laptop
+
+curl -XPOST localhost:7070/v1/sandboxes \
+  -d '{"id":"demo","rootfs":"/var/lib/agentbox-spike/rootfs","args":["sleep","infinity"],"memory_mb":512}'
+curl -XPOST localhost:7070/v1/sandboxes/demo/exec -d '{"args":["echo","hi"]}'
+curl -XPOST localhost:7070/v1/sandboxes/demo/checkpoint            # hibernate, returns a snapshot id
+curl -XPOST localhost:7070/v1/snapshots/<snapshot-id>/restore -d '{"new_id":"demo"}'
+curl -XDELETE localhost:7070/v1/sandboxes/demo
+```
+
+With real gVisor (as root on a worker): `./bin/node-agent --backend=runsc`.
+The agent refuses to listen on a non-loopback address unless `AGENTBOX_TOKEN`
+is set, because its API runs arbitrary commands.
+
+## Layout
+
+```
+spike/              step 0 benchmarks and their results
+cmd/node-agent/     per-node daemon
+internal/sandbox/   Backend interface, runsc backend, fake backend, OCI config
+internal/api/       node-agent HTTP API
+docs/               architecture, landscape research, Hetzner k3s setup
+```

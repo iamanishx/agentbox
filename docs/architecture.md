@@ -1,0 +1,62 @@
+# Architecture
+
+## Goals
+
+- 10,000 concurrent sandboxes at peak, 100–200 off-peak.
+- Untrusted, LLM-written code must not escape or reach other tenants.
+- Lowest cost: cheap base capacity, burst capacity only while needed.
+- Works on Hetzner, AWS and Azure.
+
+## Decisions
+
+| Decision | Choice | Why |
+|---|---|---|
+| Isolation | gVisor (`runsc`, systrap platform) | No KVM needed, so it runs on any cloud VM. Has built-in checkpoint/restore. Plain containers share the host kernel and are not safe for untrusted code. |
+| Sandbox lifecycle | `node-agent` calls `runsc` directly | One Kubernetes pod per sandbox is too slow to create and overloads etcd at 10k with churn. |
+| Kubernetes | k3s, control plane services only | Good at running the API, scheduler, Postgres and monitoring. |
+| Start-up | Restore from a template snapshot, plus warm pools | Skips boot and agent initialisation. |
+| Idle sandboxes | Checkpoint to disk, restore on next request | Agents mostly wait. RAM is the main cost. |
+| Multi-cloud | One independent cell per cloud, thin global router | A single Kubernetes cluster stretched across clouds is fragile (etcd latency, partitions, egress fees). |
+| Backend | `sandbox.Backend` interface | Lets a node use Firecracker or a managed service later without changing the control plane. |
+
+## Shape
+
+```
+              Control plane (k3s): API · scheduler · Postgres · monitoring
+                                   │
+        ┌──────────────────────────┼──────────────────────────┐
+   worker node                worker node                worker node
+   node-agent ──▶ runsc ──▶ sandboxes (each: own cgroup, netns, overlay)
+   local NVMe: unpacked images, template snapshots, hibernated sandboxes
+```
+
+Later, each cloud is a cell with this shape, and a global router maps each
+sandbox to its cell. Snapshots stay in the cell that made them.
+
+## Two kinds of snapshot
+
+| | Template | Session |
+|---|---|---|
+| Taken | Once per image, after the agent runtime has initialised | When a sandbox has been idle |
+| Restored | Many times, as new sandboxes | Once, as the same sandbox |
+| Saves | Start-up time | RAM |
+
+## Known constraints of gVisor checkpoint/restore
+
+- Restore needs the same `runsc` version and compatible CPU features, so
+  snapshots are tied to a node class.
+- Every copy of a template starts with identical in-memory state. Random
+  seeds, IDs and tokens must be regenerated after restore, and templates must
+  not contain secrets.
+- Network connections do not survive. The agent runtime must reconnect.
+- A terminal cannot be checkpointed, so sandboxes run without one.
+
+## Security baseline (target, mostly not built yet)
+
+- No network by default (built: `--network=none`). Later: all egress through
+  a proxy with allow/deny lists and rate limits.
+- Block `169.254.169.254` and private ranges from sandboxes.
+- cgroup v2 limits on memory, CPU and pids per sandbox (written into the OCI
+  config; enforcement not yet verified on a real node).
+- Secrets are injected by the egress proxy and never enter the sandbox.
+- The node-agent API requires a token when not on loopback (built).
