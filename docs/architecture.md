@@ -91,12 +91,24 @@ Consequences:
 - Network connections do not survive. The agent runtime must reconnect.
 - A terminal cannot be checkpointed, so sandboxes run without one.
 
+## Found while testing on real gVisor
+
+- `runsc` resolves container IDs by prefix. Two sandboxes where one ID is a
+  prefix of the other ("sbx-1", "sbx-10") become ambiguous, so the node-agent
+  refuses such pairs. The control plane should issue fixed-length IDs.
+- The memory and process limits apply to the whole sandbox. Going over either
+  kills the sandbox, not only the offending process.
+- A detached sandbox inherits the file descriptors of the command that started
+  it. Starting one with a pipe attached blocks the caller until the sandbox
+  exits, so the node-agent gives it a log file instead.
+- gVisor releases are now an archive of `runsc` plus helper binaries in
+  `gvisor-bin/`, which must be installed together.
+
 ## Security baseline (target, mostly not built yet)
 
 - No network by default (built: `--network=none`). Later: all egress through
   a proxy with allow/deny lists and rate limits.
 - Block `169.254.169.254` and private ranges from sandboxes.
-- cgroup v2 limits on memory, CPU and pids per sandbox (written into the OCI
-  config; enforcement not yet verified on a real node).
+- cgroup v2 limits on memory, CPU and pids per sandbox (built and verified).
 - Secrets are injected by the egress proxy and never enter the sandbox.
 - The node-agent API requires a token when not on loopback (built).

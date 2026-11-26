@@ -27,8 +27,8 @@ Why not Firecracker, Lambda MicroVMs or Nitro Sandboxes:
 
 | Step | What | State |
 |---|---|---|
-| 0 | Spike: measure cold start, checkpoint, restore, density | Scripts written, **not yet run on a real VM** |
-| 1 | `node-agent`: create, exec, checkpoint, restore, destroy | HTTP API and tests pass with the fake backend; the runsc backend is **untested against real runsc** |
+| 0 | Spike: measure cold start, checkpoint, restore, density | Run on AWS, results below |
+| 1 | `node-agent`: create, exec, checkpoint, restore, destroy | Verified on real gVisor: hibernate and resume keep memory and files, clones work, memory and process limits hold. State is in memory, so an agent restart forgets sandboxes |
 | 2 | Gateway: LLM proxy, session log, git proxy, egress allow-list | Built and tested locally, including real `git push` through it. Sessions are in memory. Sandboxes cannot reach it yet (no sandbox networking) |
 | 3 | Agent runtime image: agent loop inside the sandbox, talks only to the gateway; same image runs under Docker for dev | Not started |
 | 4 | Control plane: API, scheduler, Postgres state | Not started |
@@ -37,6 +37,36 @@ Why not Firecracker, Lambda MicroVMs or Nitro Sandboxes:
 | 7 | Observability | Not started |
 | 8 | SDK | Not started |
 | 9 | Load test to 10k across clouds | Not started |
+
+## Measured results
+
+AWS m6a.2xlarge (8 vCPU AMD EPYC 7R13, 32 GB), Ubuntu 24.04, gVisor
+release-20261123.1, 26 November 2026. Raw data: `spike/results/`.
+
+| Workload memory | Cold start | Checkpoint | Restore | Snapshot size |
+|---|---|---|---|---|
+| 200 MB | ~400 ms (5 runs, 395–414) | ~70 ms | ~92 ms (one run 120) | 210 MB |
+| 1 GB | 1,405 ms (1 run) | 325 ms | 168 ms | 1,010 MB |
+
+| Sandboxes restored | Total time | Host RAM per sandbox |
+|---|---|---|
+| 50 | 3.3 s | 221 MB |
+| 120 | 8.8 s | 221 MB |
+
+How to read these:
+
+- The workload is a Python process that holds memory and ticks a counter. It
+  stands in for an initialised agent; it is not an agent with a browser.
+- Cold start includes the workload allocating its memory, which is the kind of
+  start-up work a restore skips. Restore time is until the sandbox answers
+  again; gVisor keeps loading memory pages in the background after that.
+- gVisor adds about 21 MB per sandbox on top of the workload's 200 MB.
+- Restores ran one after another on local disk, on one machine.
+
+Also checked on that machine: a sandbox has no network, writes never reach the
+shared rootfs on the host, a sandbox that exceeds its memory or process limit
+is killed without affecting the host, and the gateway's egress proxy refuses
+the cloud metadata address and the VM's private IP even when allow-listed.
 
 ## Run the spike (step 0)
 

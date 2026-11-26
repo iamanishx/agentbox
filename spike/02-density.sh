@@ -6,7 +6,10 @@ source "$(dirname "$0")/lib.sh"
 N=${1:-20}
 [[ -n $(ls -A "$SNAP" 2>/dev/null) ]] || { echo "no snapshot in $SNAP, run 01-snapshot-bench.sh first" >&2; exit 1; }
 
-cleanup() { for i in $(seq 1 "$N"); do destroy "dense-$i"; done; }
+# runsc resolves container IDs by prefix, so "dense-1" would be ambiguous once
+# "dense-10" exists. Fixed-width IDs avoid that.
+id() { printf 'dense-%05d' "$1"; }
+cleanup() { for i in $(seq 1 "$N"); do destroy "$(id "$i")"; done; }
 trap cleanup EXIT
 cleanup
 
@@ -15,10 +18,10 @@ avail_mb() { awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo; }
 before=$(avail_mb)
 t0=$(now_ms)
 for i in $(seq 1 "$N"); do
-  "${RUNSC[@]}" restore --image-path="$SNAP" --bundle="$BUNDLE" --detach "dense-$i"
+  "${RUNSC[@]}" restore --image-path="$SNAP" --bundle="$BUNDLE" --detach "$(id "$i")"
 done
 for i in $(seq 1 "$N"); do
-  until [[ -n $(state_of "dense-$i") ]]; do sleep 0.05; done
+  until [[ -n $(state_of "$(id "$i")") ]]; do sleep 0.05; done
 done
 total_ms=$(( $(now_ms) - t0 ))
 sleep 2   # let memory settle

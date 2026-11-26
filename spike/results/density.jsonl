@@ -1,0 +1,3 @@
+{"date":"2026-11-26T12:33:54+00:00","host":"ip-172-31-35-173","sandboxes":5,"workload_mem_mb":200,"restore_all_ms":307,"host_mem_used_mb":1091,"mb_per_sandbox":218,"est_capacity":140}
+{"date":"2026-11-26T12:37:15+00:00","host":"ip-172-31-35-173","sandboxes":50,"workload_mem_mb":200,"restore_all_ms":3275,"host_mem_used_mb":11072,"mb_per_sandbox":221,"est_capacity":138}
+{"date":"2026-11-26T12:37:29+00:00","host":"ip-172-31-35-173","sandboxes":120,"workload_mem_mb":200,"restore_all_ms":8838,"host_mem_used_mb":26629,"mb_per_sandbox":221,"est_capacity":137}

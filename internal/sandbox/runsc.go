@@ -8,10 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -86,18 +88,23 @@ func (r *Runsc) run(ctx context.Context, args ...string) error {
 
 // start runs a detached runsc command (run or restore) with the sandbox's
 // output going to its log file.
+//
+// Both stdout and stderr must be real files. The detached sandbox inherits
+// them, so a pipe here would keep Run waiting for as long as the sandbox lives.
 func (r *Runsc) start(ctx context.Context, id string, args ...string) error {
-	logf, err := os.OpenFile(filepath.Join(r.cfg.DataDir, "logs", id+".log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	logPath := filepath.Join(r.cfg.DataDir, "logs", id+".log")
+	logf, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_RDWR, 0o600)
 	if err != nil {
 		return err
 	}
 	defer logf.Close()
-	var stderr bytes.Buffer
+	start, _ := logf.Seek(0, io.SeekEnd)
 	c := r.cmd(ctx, args...)
-	c.Stdout = logf
-	c.Stderr = &stderr
+	c.Stdout, c.Stderr = logf, logf
 	if err := c.Run(); err != nil {
-		return fmt.Errorf("runsc %s: %w: %s", args[0], err, bytes.TrimSpace(stderr.Bytes()))
+		tail := make([]byte, 2048)
+		n, _ := logf.ReadAt(tail, start)
+		return fmt.Errorf("runsc %s: %w: %s", args[0], err, bytes.TrimSpace(tail[:n]))
 	}
 	return nil
 }
@@ -123,7 +130,7 @@ func (r *Runsc) Create(ctx context.Context, spec Spec) (Sandbox, error) {
 	r.mu.Lock()
 	_, exists := r.sandboxes[spec.ID]
 	r.mu.Unlock()
-	if exists {
+	if exists || r.clashes(spec.ID) {
 		return Sandbox{}, ErrAlreadyExists
 	}
 	bundle, err := r.writeBundle(spec)
@@ -135,6 +142,19 @@ func (r *Runsc) Create(ctx context.Context, spec Spec) (Sandbox, error) {
 		return Sandbox{}, err
 	}
 	return r.track(spec.ID), nil
+}
+
+// clashes reports whether id and an existing sandbox ID are prefixes of one
+// another. runsc resolves IDs by prefix, so such a pair would be ambiguous.
+func (r *Runsc) clashes(id string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for other := range r.sandboxes {
+		if other != id && (strings.HasPrefix(other, id) || strings.HasPrefix(id, other)) {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *Runsc) track(id string) Sandbox {
@@ -257,7 +277,7 @@ func (r *Runsc) Restore(ctx context.Context, snapshotID, newID string) (Sandbox,
 	if err := json.Unmarshal(raw, &meta); err != nil {
 		return Sandbox{}, err
 	}
-	if r.running(newID) {
+	if r.running(newID) || r.clashes(newID) {
 		return Sandbox{}, ErrAlreadyExists
 	}
 
@@ -283,7 +303,10 @@ func (r *Runsc) Destroy(ctx context.Context, id string) error {
 	}
 	if sb.State == StateRunning {
 		_ = r.run(ctx, "kill", id, "KILL")
-		if err := r.run(ctx, "delete", "--force", id); err != nil {
+		// delete can report an error after it has removed the container, for
+		// example when it cannot remove a cgroup directory that sibling
+		// sandboxes still use. Only fail if the container is still there.
+		if err := r.run(ctx, "delete", "--force", id); err != nil && r.run(ctx, "state", id) == nil {
 			return err
 		}
 	}
