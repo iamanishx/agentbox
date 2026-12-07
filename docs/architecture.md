@@ -60,6 +60,13 @@ The gateway does not rebuild conversation history for the agent. Agent
 harnesses already send the full history on each LLM call; the session log is
 what makes the sandbox replaceable.
 
+The agent is Pi Durable (see `agent/`). It commits each model turn and each
+tool call's intent to a SQLite file before acting, so two things protect a
+session: a gVisor snapshot restores it quickly on the same node, and the
+durable log lets a brand-new sandbox continue it if the snapshot is gone. An
+interrupted command is not re-run; the model is told and decides. So far the
+image has only run under plain Docker.
+
 Not built yet: the network path from a gVisor sandbox to the gateway. Sandboxes
 still start with `--network=none`. That needs a per-sandbox network namespace
 whose only route is to the gateway, and has to be built and tested on a real
