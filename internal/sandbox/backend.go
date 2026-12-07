@@ -1,6 +1,6 @@
 // Package sandbox defines the contract every sandbox runtime must satisfy.
 //
-// The node-agent only talks to this interface, so the isolation technology
+// The sandboxd only talks to this interface, so the isolation technology
 // can change per node or per cloud: gVisor (runsc) today, Firecracker or a
 // managed service (e.g. Lambda MicroVMs) later.
 package sandbox

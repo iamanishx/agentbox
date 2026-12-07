@@ -1,4 +1,4 @@
-// node-agent runs on every sandbox worker and manages the sandboxes on it.
+// sandboxd runs on every sandbox worker and manages the sandboxes on it.
 package main
 
 import (
@@ -9,7 +9,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/iamanishx/agentbox/internal/api"
+	"github.com/iamanishx/agentbox/internal/sandboxd"
 	"github.com/iamanishx/agentbox/internal/sandbox"
 )
 
@@ -44,10 +44,10 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              *listen,
-		Handler:           (&api.Server{Backend: backend, Token: token}).Handler(),
+		Handler:           (&sandboxd.Server{Backend: backend, Token: token}).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-	log.Printf("node-agent listening on %s (backend=%s)", *listen, *backendName)
+	log.Printf("sandboxd listening on %s (backend=%s)", *listen, *backendName)
 	log.Fatal(srv.ListenAndServe())
 }
 

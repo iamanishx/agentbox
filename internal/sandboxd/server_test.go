@@ -1,4 +1,4 @@
-package api
+package sandboxd
 
 import (
 	"encoding/json"

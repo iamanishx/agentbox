@@ -13,7 +13,7 @@ The repo has two jobs:
 ## The design in one paragraph
 
 Sandboxes are isolated with [gVisor](https://gvisor.dev) (`runsc`), because it
-needs no KVM and so runs on any VM in any cloud. A `node-agent` on each worker
+needs no KVM and so runs on any VM in any cloud. A daemon called `sandboxd` on each worker
 creates sandboxes by calling `runsc` directly; sandboxes are not Kubernetes
 pods. New sandboxes start by restoring a memory snapshot instead of booting,
 and idle sandboxes are checkpointed to disk to free RAM. The whole agent
@@ -23,12 +23,22 @@ Kubernetes (k3s) only runs the control plane. Details: [docs/architecture.md](do
 Why not Firecracker, Lambda MicroVMs or Nitro Sandboxes:
 [docs/landscape.md](docs/landscape.md).
 
+## Names
+
+| Name | What it is |
+|---|---|
+| Sandbox | One isolated gVisor environment, for one user session |
+| Agent | The LLM-driven program (Hermes, pi, a coding agent) that runs inside a sandbox. Not part of this repo |
+| `sandboxd` | Daemon on each worker VM that manages the sandboxes on that VM. It never talks to an LLM |
+| `gateway` | Service outside the sandboxes that holds credentials and filters everything leaving them |
+| Scheduler | Planned service that picks which worker gets a new sandbox |
+
 ## Status
 
 | Step | What | State |
 |---|---|---|
 | 0 | Spike: measure cold start, checkpoint, restore, density | Run on AWS, results below |
-| 1 | `node-agent`: create, exec, checkpoint, restore, destroy | Verified on real gVisor: hibernate and resume keep memory and files, clones work, memory and process limits hold. State is in memory, so an agent restart forgets sandboxes |
+| 1 | `sandboxd`: create, exec, checkpoint, restore, destroy | Verified on real gVisor: hibernate and resume keep memory and files, clones work, memory and process limits hold. State is in memory, so restarting sandboxd forgets its sandboxes |
 | 2 | Gateway: LLM proxy, session log, git proxy, egress allow-list | Built and tested locally, including real `git push` through it. Sessions are in memory. Sandboxes cannot reach it yet (no sandbox networking) |
 | 3 | Agent runtime image: agent loop inside the sandbox, talks only to the gateway; same image runs under Docker for dev | Not started |
 | 4 | Control plane: API, scheduler, Postgres state | Not started |
@@ -83,7 +93,7 @@ Each run appends a JSON line to `spike/results/`. Commit those files: they are
 the proof. `MEM_MB=500 ./spike/01-snapshot-bench.sh` changes how much memory
 the test workload holds.
 
-## Run the node-agent
+## Run sandboxd
 
 ```bash
 make test
@@ -97,7 +107,7 @@ curl -XPOST localhost:7070/v1/snapshots/<snapshot-id>/restore -d '{"new_id":"dem
 curl -XDELETE localhost:7070/v1/sandboxes/demo
 ```
 
-With real gVisor (as root on a worker): `./bin/node-agent --backend=runsc`.
+With real gVisor (as root on a worker): `./bin/sandboxd --backend=runsc`.
 The agent refuses to listen on a non-loopback address unless `AGENTBOX_TOKEN`
 is set, because its API runs arbitrary commands.
 
@@ -129,10 +139,10 @@ and `LLM_AUTH_VALUE="Bearer <key>"`.
 
 ```
 spike/              step 0 benchmarks and their results
-cmd/node-agent/     per-node daemon
-internal/sandbox/   Backend interface, runsc backend, fake backend, OCI config
-internal/api/       node-agent HTTP API
+cmd/sandboxd/       per-node daemon: starts, freezes, restores and destroys sandboxes
 cmd/gateway/        credential-holding proxy: the only way out of a sandbox
+internal/sandbox/   Backend interface, runsc backend, fake backend, OCI config
+internal/sandboxd/  sandboxd's HTTP API
 internal/gateway/   sessions, LLM proxy, git proxy, egress proxy
 docs/               architecture, landscape research, Hetzner k3s setup
 ```

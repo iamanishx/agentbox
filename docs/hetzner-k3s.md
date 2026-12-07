@@ -8,7 +8,7 @@ One cluster, each VM has a role:
   services. Use 3 for production so one can fail; 1 is fine while prototyping.
   Start the first with `--cluster-init` so more can join later.
 - **Sandbox workers** join as k3s agents with a taint, so only DaemonSets
-  (node-agent, log shipper) run there. Sandboxes are created by the node-agent
+  (sandboxd, log shipper) run there. Sandboxes are created by the sandboxd
   and are not pods.
 
 ## Setup

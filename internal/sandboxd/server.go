@@ -1,8 +1,8 @@
-// Package api is the node-agent's HTTP/JSON API.
+// Package sandboxd is the HTTP/JSON API of the sandboxd daemon.
 //
 // It is plain HTTP for now so it can be driven with curl. It moves to gRPC
 // when streaming exec is added.
-package api
+package sandboxd
 
 import (
 	"crypto/subtle"

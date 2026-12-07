@@ -30,7 +30,7 @@ type RunscConfig struct {
 
 // Runsc runs sandboxes with gVisor by calling the runsc binary directly.
 //
-// Sandbox state is kept in memory, so a node-agent restart forgets running
+// Sandbox state is kept in memory, so a sandboxd restart forgets running
 // sandboxes. Rebuilding it from `runsc list` is not implemented yet.
 type Runsc struct {
 	cfg RunscConfig

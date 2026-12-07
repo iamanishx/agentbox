@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// Fake is an in-memory Backend for tests and for running the node-agent on a
+// Fake is an in-memory Backend for tests and for running the sandboxd on a
 // laptop without runsc. Exec echoes its arguments instead of running them.
 type Fake struct {
 	mu        sync.Mutex
