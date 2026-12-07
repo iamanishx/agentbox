@@ -40,7 +40,7 @@ Why not Firecracker, Lambda MicroVMs or Nitro Sandboxes:
 | 0 | Spike: measure cold start, checkpoint, restore, density | Run on AWS, results below |
 | 1 | `sandboxd`: create, exec, checkpoint, restore, destroy | Verified on real gVisor: hibernate and resume keep memory and files, clones work, memory and process limits hold. State is in memory, so restarting sandboxd forgets its sandboxes |
 | 2 | Gateway: LLM proxy, session log, git proxy, egress allow-list | Built and tested locally, including real `git push` through it. Sessions are in memory. Sandboxes cannot reach it yet (no sandbox networking) |
-| 3 | Agent runtime image: agent loop inside the sandbox, talks only to the gateway; same image runs under Docker for dev | Not started |
+| 3 | Agent image: Pi Durable inside the sandbox, talking only to the gateway | Works under plain Docker with a mock model, including kill-and-resume (`make agent-e2e`). Not yet run under gVisor or against a real model |
 | 4 | Control plane: API, scheduler, Postgres state | Not started |
 | 5 | Template snapshots and warm pools | Not started |
 | 6 | Hibernate idle sandboxes, resume on demand; workspace sync to object storage | Not started |
@@ -141,6 +141,7 @@ and `LLM_AUTH_VALUE="Bearer <key>"`.
 spike/              step 0 benchmarks and their results
 cmd/sandboxd/       per-node daemon: starts, freezes, restores and destroys sandboxes
 cmd/gateway/        credential-holding proxy: the only way out of a sandbox
+agent/              the agent image that runs inside a sandbox (Pi Durable); see agent/README.md
 internal/sandbox/   Backend interface, runsc backend, fake backend, OCI config
 internal/sandboxd/  sandboxd's HTTP API
 internal/gateway/   sessions, LLM proxy, git proxy, egress proxy
